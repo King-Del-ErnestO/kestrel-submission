@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Kestrel — rough harness</title>
+  <style>
+    body { font-family: ui-monospace, monospace; max-width: 920px; margin: 1.5rem; }
+    label { display: block; margin-top: 0.75rem; }
+    button { margin-top: 1rem; padding: 0.4rem 0.8rem; }
+    pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; white-space: pre-wrap; }
+    .row { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .hint { color: #444; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>Kestrel</h1>
+  <p class="hint">Rough upload harness. Spend time on the agent loop, not this screen.</p>
+
+  <label>Store hint (resolves to accounts table)
+    <input id="store" value="KWIK-1042" style="width:100%" />
+  </label>
+
+  <div class="row">
+    <label>Aisle media <input type="file" id="aisle" accept="image/*,video/*" /></label>
+    <label>Endcap media <input type="file" id="endcap" accept="image/*,video/*" /></label>
+    <label>Cooler media <input type="file" id="cooler" accept="image/*,video/*" /></label>
+    <label>Back stock media <input type="file" id="back_stock" accept="image/*,video/*" /></label>
+  </div>
+
+  <label>Resume session id (optional)
+    <input id="session" placeholder="leave blank for new visit" style="width:100%" />
+  </label>
+
+  <button id="run">Run agent loop</button>
+  <p id="status" class="hint"></p>
+  <h3>Guidance</h3>
+  <pre id="guidance">—</pre>
+  <h3>Steps</h3>
+  <pre id="steps">—</pre>
+  <h3>Audit JSON</h3>
+  <pre id="audit">—</pre>
+
+  <script>
+    const zones = ["aisle", "endcap", "cooler", "back_stock"];
+
+    document.getElementById("run").onclick = async () => {
+      const status = document.getElementById("status");
+      status.textContent = "running…";
+      const store = document.getElementById("store").value.trim();
+      const sessionId = document.getElementById("session").value.trim();
+      const fd = new FormData();
+      const usedZones = [];
+
+      for (const z of zones) {
+        const input = document.getElementById(z);
+        if (input.files && input.files[0]) {
+          fd.append("files", input.files[0]);
+          usedZones.push(z);
+        }
+      }
+      if (!usedZones.length) {
+        status.textContent = "add at least one file";
+        return;
+      }
+      fd.append("zones", JSON.stringify(usedZones));
+
+      let url = "/api/visits";
+      if (sessionId) {
+        url = `/api/visits/${sessionId}/resume`;
+        if (store) fd.append("store_hint", store);
+      } else {
+        fd.append("store_hint", store);
+      }
+
+      try {
+        const res = await fetch(url, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+        status.textContent = `session=${data.session_id} status=${data.status} audit=${data.audit_id}`;
+        document.getElementById("session").value = data.session_id;
+        document.getElementById("guidance").textContent = (data.guidance || []).join("\n") || "—";
+        document.getElementById("steps").textContent = JSON.stringify(data.steps, null, 2);
+        document.getElementById("audit").textContent = JSON.stringify(data.audit, null, 2);
+      } catch (err) {
+        status.textContent = String(err);
+      }
+    };
+  </script>
+</body>
+</html>

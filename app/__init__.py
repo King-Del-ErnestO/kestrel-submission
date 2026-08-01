@@ -1,0 +1,1 @@
+"""Kestrel — field-intelligence shelf-audit agent."""
